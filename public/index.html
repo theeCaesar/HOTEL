@@ -370,6 +370,11 @@ function BookingManagement({ api, rooms, bookings, customers, reload, setToast }
       filtered.length === 0 && React.createElement("div", { style: { padding: 60, textAlign: "center", color: C.text2 } }, "\uD83D\uDCCB No bookings found")
     ),
     React.createElement(Modal, { open: modal === "new", onClose: () => setModal(null), title: "New Booking", width: 580 },
+      customers.length === 0 && React.createElement("div", { style: { background: C.orangeSoft, border: "1px solid " + C.orange, borderRadius: 8, padding: "12px 16px", marginBottom: 16, color: C.orange } },
+        React.createElement("div", { style: { fontSize: 13, fontWeight: 600, marginBottom: 4 } }, "No customers found"),
+        React.createElement("div", { style: { fontSize: 12, marginBottom: 8 } }, "You need to add customers before creating bookings."),
+        React.createElement(Btn, { variant: "secondary", onClick: () => { setModal(null); setPage("customers"); }, style: { fontSize: 11, padding: "4px 8px" } }, "Go to Customers")
+      ),
       React.createElement(Select, { label: "Customer", value: form.customer, onChange: e => setForm({ ...form, customer: e.target.value }), options: [{ value: "", label: "Select a customer..." }].concat(customers.map(c => ({ value: c._id, label: c.name + (c.phone ? " (" + c.phone + ")" : "") }))) }),
       React.createElement(Select, { label: "Room", value: form.room, onChange: e => setForm({ ...form, room: e.target.value }), options: [{ value: "", label: "Select a room..." }].concat(availableRooms.map(r => ({ value: r._id, label: "Room " + r.roomNumber + " \u2014 " + r.type + " \u2014 " + (r.dailyPrice || 0).toLocaleString() + " IQD/day" }))) }),
       React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" } },
@@ -397,6 +402,80 @@ function BookingManagement({ api, rooms, bookings, customers, reload, setToast }
       React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 10 } },
         React.createElement(Btn, { variant: "secondary", onClick: () => setModal(null) }, "Cancel"),
         React.createElement(Btn, { onClick: create, disabled: loading || !form.customer || !form.room || !form.checkIn || !form.checkOut }, loading ? "Creating..." : "Create Booking")
+      )
+    )
+  );
+}
+
+// ═══ CUSTOMERS ═══
+function CustomerManagement({ api, customers, reload, setToast }) {
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({});
+  const [loading, setLoading] = useState(false);
+
+  const openAdd = () => { setForm({ name: "", phone: "", email: "", address: "" }); setModal("add"); };
+  const openEdit = c => { setForm({ ...c }); setModal("edit"); };
+
+  const save = async () => {
+    setLoading(true);
+    try {
+      if (modal === "add") { await api.post("/customers", form); setToast({ message: "Customer " + form.name + " created", type: "success" }); }
+      else { await api.patch("/customers/" + form._id, form); setToast({ message: "Customer " + form.name + " updated", type: "success" }); }
+      setModal(null); reload();
+    } catch (e) { setToast({ message: e.message, type: "error" }); }
+    setLoading(false);
+  };
+
+  const del = async id => {
+    if (!confirm("Delete this customer?")) return;
+    try { await api.del("/customers/" + id); setToast({ message: "Customer deleted", type: "success" }); reload(); }
+    catch (e) { setToast({ message: e.message, type: "error" }); }
+  };
+
+  return React.createElement("div", null,
+    React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, flexWrap: "wrap", gap: 12 } },
+      React.createElement("div", null,
+        React.createElement("h2", { style: { margin: 0, fontSize: 24, fontWeight: 800, color: C.text } }, "Customer Management"),
+        React.createElement("p", { style: { margin: "4px 0 0", color: C.text2, fontSize: 14 } }, customers.length + " customers registered")
+      ),
+      React.createElement(Btn, { onClick: openAdd }, "\uFF0B Add Customer")
+    ),
+    React.createElement("div", { style: { background: C.surface, borderRadius: 14, border: "1px solid " + C.border, overflow: "hidden" } },
+      React.createElement("div", { style: { overflowX: "auto" } },
+        React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 13 } },
+          React.createElement("thead", null,
+            React.createElement("tr", { style: { borderBottom: "1px solid " + C.border } },
+              ["Name", "Phone", "Email", "Address", "Actions"].map(h =>
+                React.createElement("th", { key: h, style: { padding: "14px 16px", textAlign: "left", color: C.text2, fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.8 } }, h)
+              )
+            )
+          ),
+          React.createElement("tbody", null,
+            customers.map(c => React.createElement("tr", { key: c._id, style: { borderBottom: "1px solid " + C.border + "08" }, onMouseEnter: e => e.currentTarget.style.background = C.surface2, onMouseLeave: e => e.currentTarget.style.background = "transparent" },
+              React.createElement("td", { style: { padding: "12px 16px", fontWeight: 600, color: C.text } }, c.name),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, c.phone || "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, c.email || "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, c.address || "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", display: "flex", gap: 6, flexWrap: "wrap" } },
+                React.createElement(Btn, { variant: "secondary", onClick: () => openEdit(c), style: { padding: "6px 12px", fontSize: 11 } }, "Edit"),
+                React.createElement(Btn, { variant: "danger", onClick: () => del(c._id), style: { padding: "6px 12px", fontSize: 11 } }, "Delete")
+              )
+            ))
+          )
+        )
+      ),
+      customers.length === 0 && React.createElement("div", { style: { padding: 60, textAlign: "center", color: C.text2 } }, "\uD83D\uDC65 No customers found")
+    ),
+    React.createElement(Modal, { open: !!modal, onClose: () => setModal(null), title: modal === "add" ? "Add New Customer" : "Edit Customer " + (form.name || "") },
+      React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" } },
+        React.createElement(Input, { label: "Name", value: form.name || "", onChange: e => setForm({ ...form, name: e.target.value }) }),
+        React.createElement(Input, { label: "Phone", value: form.phone || "", onChange: e => setForm({ ...form, phone: e.target.value }) }),
+        React.createElement(Input, { label: "Email", value: form.email || "", onChange: e => setForm({ ...form, email: e.target.value }) }),
+        React.createElement(Input, { label: "Address", value: form.address || "", onChange: e => setForm({ ...form, address: e.target.value }) })
+      ),
+      React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 } },
+        React.createElement(Btn, { variant: "secondary", onClick: () => setModal(null) }, "Cancel"),
+        React.createElement(Btn, { onClick: save, disabled: loading }, loading ? "Saving..." : "Save")
       )
     )
   );
@@ -431,6 +510,7 @@ function App() {
     { id: "dashboard", label: "Dashboard", icon: "\u25C9" },
     { id: "rooms", label: "Rooms", icon: "\u229E" },
     { id: "bookings", label: "Bookings", icon: "\u229F" },
+    { id: "customers", label: "Customers", icon: "\uD83D\uDC65" },
   ];
 
   return React.createElement("div", { style: { display: "flex", minHeight: "100vh", background: C.bg, fontFamily: "'DM Sans', sans-serif", color: C.text } },
@@ -455,7 +535,8 @@ function App() {
     React.createElement("div", { style: { flex: 1, padding: 32, overflowY: "auto", maxHeight: "100vh" } },
       page === "dashboard" && React.createElement(Dashboard, { rooms, bookings, onNavigate: setPage }),
       page === "rooms" && React.createElement(RoomManagement, { api, rooms, reload: loadData, setToast }),
-      page === "bookings" && React.createElement(BookingManagement, { api, rooms, bookings, customers, reload: loadData, setToast })
+      page === "bookings" && React.createElement(BookingManagement, { api, rooms, bookings, customers, reload: loadData, setToast }),
+      page === "customers" && React.createElement(CustomerManagement, { api, customers, reload: loadData, setToast })
     ),
     toast && React.createElement(Toast, { ...toast, onClose: () => setToast(null) })
   );
