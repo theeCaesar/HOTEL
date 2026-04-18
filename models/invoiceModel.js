@@ -1,0 +1,3 @@
+const mongoose=require("mongoose");
+const invoiceSchema=new mongoose.Schema({booking:{type:mongoose.Schema.ObjectId,ref:"Booking",required:true},customer:{type:mongoose.Schema.ObjectId,ref:"Customer"},items:[{type:{type:String,enum:["room","service","restaurant","gym"]},refId:mongoose.Schema.ObjectId,name:String,qty:Number,unitPrice:Number,total:Number}],totalAmount:{type:Number,default:0},paidAmount:{type:Number,default:0},paymentStatus:{type:String,enum:["unpaid","partial","paid"],default:"unpaid"},closed:{type:Boolean,default:false}},{timestamps:true});
+module.exports=mongoose.model("Invoice",invoiceSchema);

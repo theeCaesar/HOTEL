@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Al-Razqi Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'DM Sans', sans-serif; background: #0B0E11; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0B0E11; }
+::-webkit-scrollbar-thumb { background: #252B3B; border-radius: 3px; }
+@keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const API = window.location.origin + "/api/v1";
+
+const C = {
+  bg: "#0B0E11", surface: "#141820", surface2: "#1A1F2B", border: "#252B3B",
+  text: "#E8ECF1", text2: "#8B95A5", red: "#E74C3C", redSoft: "#2A1518",
+  green: "#27AE60", greenSoft: "#122A1A", orange: "#F39C12", orangeSoft: "#2A2212",
+  blue: "#3498DB", blueSoft: "#12202A", purple: "#9B59B6", purpleSoft: "#1E1228",
+  accent: "#E74C3C",
+};
+
+const STATUS_MAP = {
+  available: { color: C.green, bg: C.greenSoft, label: "Available" },
+  occupied: { color: C.red, bg: C.redSoft, label: "Occupied" },
+  cleaning: { color: C.orange, bg: C.orangeSoft, label: "Cleaning" },
+  maintenance: { color: C.purple, bg: C.purpleSoft, label: "Maintenance" },
+};
+
+const BOOKING_STATUS = {
+  active: { color: C.green, bg: C.greenSoft, label: "Active" },
+  checkedOut: { color: C.text2, bg: C.surface2, label: "Checked Out" },
+  cancelled: { color: C.red, bg: C.redSoft, label: "Cancelled" },
+};
+
+function useApi(token) {
+  const req = useCallback(async (path, opts = {}) => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const res = await fetch(API + path, { ...opts, headers: { ...headers, ...opts.headers } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || "Request failed");
+    return data;
+  }, [token]);
+  return {
+    get: (p) => req(p),
+    post: (p, b) => req(p, { method: "POST", body: JSON.stringify(b) }),
+    patch: (p, b) => req(p, { method: "PATCH", body: JSON.stringify(b) }),
+    del: (p) => req(p, { method: "DELETE" })
+  };
+}
+
+function Badge({ status, map }) {
+  const s = map[status] || { color: C.text2, bg: C.surface2, label: status };
+  return React.createElement("span", { style: { background: s.bg, color: s.color, padding: "4px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, letterSpacing: 0.5, border: "1px solid " + s.color + "22", textTransform: "uppercase", whiteSpace: "nowrap" } }, s.label);
+}
+
+function Stat({ label, value, color, icon }) {
+  return React.createElement("div", { style: { background: C.surface, border: "1px solid " + C.border, borderRadius: 14, padding: "20px 24px", flex: 1, minWidth: 180, position: "relative", overflow: "hidden" } },
+    React.createElement("div", { style: { position: "absolute", top: -10, right: -10, width: 60, height: 60, borderRadius: "50%", background: color + "15" } }),
+    React.createElement("div", { style: { fontSize: 13, color: C.text2, marginBottom: 8, fontWeight: 500 } }, label),
+    React.createElement("div", { style: { fontSize: 32, fontWeight: 800, color, letterSpacing: -1, fontFamily: "'JetBrains Mono', monospace" } }, value),
+    React.createElement("div", { style: { fontSize: 18, position: "absolute", top: 20, right: 20 } }, icon)
+  );
+}
+
+function Modal({ open, onClose, title, children, width }) {
+  if (!open) return null;
+  return React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)" } },
+    React.createElement("div", { onClick: e => e.stopPropagation(), style: { background: C.surface, border: "1px solid " + C.border, borderRadius: 16, width: width || 520, maxWidth: "94vw", maxHeight: "90vh", overflow: "auto", boxShadow: "0 24px 80px rgba(0,0,0,0.5)" } },
+      React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px", borderBottom: "1px solid " + C.border } },
+        React.createElement("h3", { style: { margin: 0, fontSize: 18, color: C.text, fontWeight: 700 } }, title),
+        React.createElement("button", { onClick: onClose, style: { background: "none", border: "none", color: C.text2, fontSize: 22, cursor: "pointer", padding: 4 } }, "\u2715")
+      ),
+      React.createElement("div", { style: { padding: 24 } }, children)
+    )
+  );
+}
+
+function Input({ label, ...props }) {
+  return React.createElement("div", { style: { marginBottom: 16 } },
+    React.createElement("label", { style: { display: "block", fontSize: 12, fontWeight: 600, color: C.text2, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 } }, label),
+    React.createElement("input", { ...props, style: { width: "100%", padding: "10px 14px", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, color: C.text, fontSize: 14, outline: "none", boxSizing: "border-box", ...(props.style || {}) } })
+  );
+}
+
+function Select({ label, options, ...props }) {
+  return React.createElement("div", { style: { marginBottom: 16 } },
+    React.createElement("label", { style: { display: "block", fontSize: 12, fontWeight: 600, color: C.text2, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 } }, label),
+    React.createElement("select", { ...props, style: { width: "100%", padding: "10px 14px", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, color: C.text, fontSize: 14, outline: "none", boxSizing: "border-box" } },
+      options.map(o => React.createElement("option", { key: o.value, value: o.value }, o.label))
+    )
+  );
+}
+
+function Btn({ children, variant, ...props }) {
+  const styles = {
+    primary: { background: C.accent, color: "#fff", border: "none" },
+    secondary: { background: "transparent", color: C.text2, border: "1px solid " + C.border },
+    danger: { background: C.redSoft, color: C.red, border: "1px solid " + C.red + "33" },
+    success: { background: C.greenSoft, color: C.green, border: "1px solid " + C.green + "33" },
+  };
+  const v = styles[variant || "primary"];
+  return React.createElement("button", { ...props, style: { padding: "10px 20px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", transition: "all 0.2s", letterSpacing: 0.3, display: "inline-flex", alignItems: "center", gap: 8, ...v, ...(props.style || {}), opacity: props.disabled ? 0.5 : 1 } }, children);
+}
+
+function Toast({ message, type, onClose }) {
+  useEffect(() => { const t = setTimeout(onClose, 4000); return () => clearTimeout(t); }, []);
+  const bg = type === "error" ? C.redSoft : C.greenSoft;
+  const color = type === "error" ? C.red : C.green;
+  return React.createElement("div", { style: { position: "fixed", top: 24, right: 24, zIndex: 2000, background: bg, border: "1px solid " + color + "44", color, padding: "14px 24px", borderRadius: 12, fontSize: 13, fontWeight: 600, boxShadow: "0 8px 32px rgba(0,0,0,0.3)", maxWidth: 400, animation: "slideIn 0.3s ease" } }, message);
+}
+
+// ═══ LOGIN ═══
+function LoginPage({ onLogin }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const submit = async () => {
+    setLoading(true); setErr("");
+    try {
+      const res = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      onLogin(data.token, data.data.user);
+    } catch (e) { setErr(e.message); }
+    setLoading(false);
+  };
+
+  return React.createElement("div", { style: { minHeight: "100vh", background: C.bg, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'DM Sans', sans-serif" } },
+    React.createElement("div", { style: { width: 400, padding: 40, background: C.surface, borderRadius: 20, border: "1px solid " + C.border, boxShadow: "0 24px 80px rgba(0,0,0,0.4)" } },
+      React.createElement("div", { style: { textAlign: "center", marginBottom: 32 } },
+        React.createElement("div", { style: { fontSize: 36, fontWeight: 900, color: C.accent, letterSpacing: -1, marginBottom: 4 } }, "Al-Razqi"),
+        React.createElement("div", { style: { fontSize: 13, color: C.text2, letterSpacing: 2, textTransform: "uppercase" } }, "Admin Panel")
+      ),
+      React.createElement(Input, { label: "Username", value: username, onChange: e => setUsername(e.target.value), placeholder: "admin" }),
+      React.createElement(Input, { label: "Password", type: "password", value: password, onChange: e => setPassword(e.target.value), placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", onKeyDown: e => e.key === "Enter" && submit() }),
+      err && React.createElement("div", { style: { color: C.red, fontSize: 13, marginBottom: 12, padding: "8px 12px", background: C.redSoft, borderRadius: 8 } }, err),
+      React.createElement(Btn, { onClick: submit, disabled: loading, style: { width: "100%", justifyContent: "center", padding: "12px 20px", marginTop: 8 } }, loading ? "Signing in..." : "Sign In")
+    )
+  );
+}
+
+// ═══ DASHBOARD ═══
+function Dashboard({ rooms, bookings, onNavigate }) {
+  const counts = { available: 0, occupied: 0, cleaning: 0, maintenance: 0 };
+  rooms.forEach(r => counts[r.status]++);
+  const active = bookings.filter(b => b.status === "active").length;
+
+  return React.createElement("div", null,
+    React.createElement("div", { style: { marginBottom: 28 } },
+      React.createElement("h2", { style: { margin: 0, fontSize: 24, fontWeight: 800, color: C.text } }, "Dashboard"),
+      React.createElement("p", { style: { margin: "4px 0 0", color: C.text2, fontSize: 14 } }, "Real-time property overview")
+    ),
+    React.createElement("div", { style: { display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 24 } },
+      React.createElement(Stat, { label: "Total Rooms", value: rooms.length, color: C.blue, icon: "\uD83C\uDFE8" }),
+      React.createElement(Stat, { label: "Available", value: counts.available, color: C.green, icon: "\u2713" }),
+      React.createElement(Stat, { label: "Occupied", value: counts.occupied, color: C.red, icon: "\uD83D\uDD11" }),
+      React.createElement(Stat, { label: "Active Bookings", value: active, color: C.orange, icon: "\uD83D\uDCCB" })
+    ),
+    React.createElement("div", { style: { display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 32 } },
+      React.createElement(Stat, { label: "Cleaning", value: counts.cleaning, color: C.orange, icon: "\uD83E\uDDF9" }),
+      React.createElement(Stat, { label: "Maintenance", value: counts.maintenance, color: C.purple, icon: "\uD83D\uDD27" })
+    ),
+    React.createElement("h3", { style: { fontSize: 16, fontWeight: 700, color: C.text, marginBottom: 16 } }, "Room Grid"),
+    React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 10 } },
+      rooms.map(r => {
+        const s = STATUS_MAP[r.status];
+        return React.createElement("div", { key: r._id, onClick: () => onNavigate("rooms"), style: { background: s.bg, border: "1px solid " + s.color + "33", borderRadius: 12, padding: "14px 10px", textAlign: "center", cursor: "pointer", transition: "transform 0.15s" }, onMouseEnter: e => e.currentTarget.style.transform = "translateY(-2px)", onMouseLeave: e => e.currentTarget.style.transform = "none" },
+          React.createElement("div", { style: { fontSize: 20, fontWeight: 800, color: s.color, fontFamily: "'JetBrains Mono', monospace" } }, r.roomNumber),
+          React.createElement("div", { style: { fontSize: 10, color: s.color, marginTop: 4, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5 } }, s.label),
+          React.createElement("div", { style: { fontSize: 10, color: C.text2, marginTop: 2 } }, r.type)
+        );
+      })
+    )
+  );
+}
+
+// ═══ ROOMS ═══
+function RoomManagement({ api, rooms, reload, setToast }) {
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({});
+  const [filter, setFilter] = useState("all");
+  const [loading, setLoading] = useState(false);
+  const filtered = filter === "all" ? rooms : rooms.filter(r => r.status === filter);
+
+  const openAdd = () => { setForm({ roomNumber: "", type: "single", capacity: 1, dailyPrice: "", monthlyPrice: "", floor: 1, description: "", status: "available" }); setModal("add"); };
+  const openEdit = r => { setForm({ ...r }); setModal("edit"); };
+
+  const save = async () => {
+    setLoading(true);
+    try {
+      if (modal === "add") { await api.post("/rooms", form); setToast({ message: "Room " + form.roomNumber + " created", type: "success" }); }
+      else { await api.patch("/rooms/" + form._id, form); setToast({ message: "Room " + form.roomNumber + " updated", type: "success" }); }
+      setModal(null); reload();
+    } catch (e) { setToast({ message: e.message, type: "error" }); }
+    setLoading(false);
+  };
+
+  const changeStatus = async (room, status) => {
+    try { await api.patch("/rooms/" + room._id, { status }); setToast({ message: "Room " + room.roomNumber + " \u2192 " + status, type: "success" }); reload(); }
+    catch (e) { setToast({ message: e.message, type: "error" }); }
+  };
+
+  const filterTabs = [{ v: "all", l: "All (" + rooms.length + ")" }].concat(Object.entries(STATUS_MAP).map(([k, v]) => ({ v: k, l: v.label + " (" + rooms.filter(r => r.status === k).length + ")" })));
+
+  return React.createElement("div", null,
+    React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, flexWrap: "wrap", gap: 12 } },
+      React.createElement("div", null,
+        React.createElement("h2", { style: { margin: 0, fontSize: 24, fontWeight: 800, color: C.text } }, "Room Management"),
+        React.createElement("p", { style: { margin: "4px 0 0", color: C.text2, fontSize: 14 } }, rooms.length + " rooms registered")
+      ),
+      React.createElement(Btn, { onClick: openAdd }, "\uFF0B Add Room")
+    ),
+    React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" } },
+      filterTabs.map(f => React.createElement("button", { key: f.v, onClick: () => setFilter(f.v), style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + (filter === f.v ? C.accent : C.border), background: filter === f.v ? C.accent + "22" : "transparent", color: filter === f.v ? C.accent : C.text2, fontSize: 12, fontWeight: 600, cursor: "pointer" } }, f.l))
+    ),
+    React.createElement("div", { style: { background: C.surface, borderRadius: 14, border: "1px solid " + C.border, overflow: "hidden" } },
+      React.createElement("div", { style: { overflowX: "auto" } },
+        React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 13 } },
+          React.createElement("thead", null,
+            React.createElement("tr", { style: { borderBottom: "1px solid " + C.border } },
+              ["Room", "Type", "Floor", "Capacity", "Daily Price", "Monthly", "Status", "Actions"].map(h =>
+                React.createElement("th", { key: h, style: { padding: "14px 16px", textAlign: "left", color: C.text2, fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.8 } }, h)
+              )
+            )
+          ),
+          React.createElement("tbody", null,
+            filtered.map(r => React.createElement("tr", { key: r._id, style: { borderBottom: "1px solid " + C.border + "08" }, onMouseEnter: e => e.currentTarget.style.background = C.surface2, onMouseLeave: e => e.currentTarget.style.background = "transparent" },
+              React.createElement("td", { style: { padding: "12px 16px", fontWeight: 700, color: C.text, fontFamily: "'JetBrains Mono', monospace" } }, r.roomNumber),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2, textTransform: "capitalize" } }, r.type),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, r.floor || "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, r.capacity || "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text, fontFamily: "'JetBrains Mono', monospace" } }, r.dailyPrice ? r.dailyPrice.toLocaleString() : "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px", color: C.text2, fontFamily: "'JetBrains Mono', monospace" } }, r.monthlyPrice ? r.monthlyPrice.toLocaleString() : "\u2014"),
+              React.createElement("td", { style: { padding: "12px 16px" } }, React.createElement(Badge, { status: r.status, map: STATUS_MAP })),
+              React.createElement("td", { style: { padding: "12px 16px", display: "flex", gap: 6, flexWrap: "wrap" } },
+                React.createElement(Btn, { variant: "secondary", onClick: () => openEdit(r), style: { padding: "6px 12px", fontSize: 11 } }, "Edit"),
+                r.status === "cleaning" && React.createElement(Btn, { variant: "success", onClick: () => changeStatus(r, "available"), style: { padding: "6px 12px", fontSize: 11 } }, "Mark Available"),
+                r.status === "available" && React.createElement(Btn, { variant: "danger", onClick: () => changeStatus(r, "maintenance"), style: { padding: "6px 12px", fontSize: 11 } }, "Maintenance"),
+                r.status === "maintenance" && React.createElement(Btn, { variant: "success", onClick: () => changeStatus(r, "available"), style: { padding: "6px 12px", fontSize: 11 } }, "Mark Fixed")
+              )
+            ))
+          )
+        )
+      ),
+      filtered.length === 0 && React.createElement("div", { style: { padding: 60, textAlign: "center", color: C.text2 } }, "\uD83C\uDFE8 No rooms found")
+    ),
+    React.createElement(Modal, { open: !!modal, onClose: () => setModal(null), title: modal === "add" ? "Add New Room" : "Edit Room " + (form.roomNumber || "") },
+      React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" } },
+        React.createElement(Input, { label: "Room Number", value: form.roomNumber || "", onChange: e => setForm({ ...form, roomNumber: e.target.value }) }),
+        React.createElement(Select, { label: "Type", value: form.type || "single", onChange: e => setForm({ ...form, type: e.target.value }), options: [{ value: "single", label: "Single" }, { value: "double", label: "Double" }, { value: "suite", label: "Suite" }, { value: "apartment", label: "Apartment" }] }),
+        React.createElement(Input, { label: "Capacity", type: "number", value: form.capacity || "", onChange: e => setForm({ ...form, capacity: +e.target.value }) }),
+        React.createElement(Input, { label: "Floor", type: "number", value: form.floor || "", onChange: e => setForm({ ...form, floor: +e.target.value }) }),
+        React.createElement(Input, { label: "Daily Price (IQD)", type: "number", value: form.dailyPrice || "", onChange: e => setForm({ ...form, dailyPrice: +e.target.value }) }),
+        React.createElement(Input, { label: "Monthly Price (IQD)", type: "number", value: form.monthlyPrice || "", onChange: e => setForm({ ...form, monthlyPrice: +e.target.value }) })
+      ),
+      React.createElement(Input, { label: "Description", value: form.description || "", onChange: e => setForm({ ...form, description: e.target.value }) }),
+      modal === "edit" && React.createElement(Select, { label: "Status", value: form.status || "available", onChange: e => setForm({ ...form, status: e.target.value }), options: Object.entries(STATUS_MAP).map(([k, v]) => ({ value: k, label: v.label })) }),
+      React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 } },
+        React.createElement(Btn, { variant: "secondary", onClick: () => setModal(null) }, "Cancel"),
+        React.createElement(Btn, { onClick: save, disabled: loading }, loading ? "Saving..." : "Save")
+      )
+    )
+  );
+}
+
+// ═══ BOOKINGS ═══
+function BookingManagement({ api, rooms, bookings, customers, reload, setToast }) {
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({});
+  const [filter, setFilter] = useState("all");
+  const [loading, setLoading] = useState(false);
+  const filtered = filter === "all" ? bookings : bookings.filter(b => b.status === filter);
+  const availableRooms = rooms.filter(r => r.status === "available");
+
+  const openNew = () => { setForm({ customer: "", room: "", checkIn: "", checkOut: "", bookingType: "daily", discount: 0 }); setModal("new"); };
+
+  const create = async () => {
+    setLoading(true);
+    try {
+      const res = await api.post("/bookings", form);
+      setToast({ message: "Booking created \u2014 Invoice #" + res.data.invoice._id.slice(-6), type: "success" });
+      setModal(null); reload();
+    } catch (e) { setToast({ message: e.message, type: "error" }); }
+    setLoading(false);
+  };
+
+  const checkout = async id => {
+    try { await api.post("/bookings/" + id + "/checkout", {}); setToast({ message: "Guest checked out", type: "success" }); reload(); }
+    catch (e) { setToast({ message: e.message, type: "error" }); }
+  };
+
+  const cancel = async id => {
+    try { await api.patch("/bookings/" + id, { status: "cancelled" }); setToast({ message: "Booking cancelled", type: "success" }); reload(); }
+    catch (e) { setToast({ message: e.message, type: "error" }); }
+  };
+
+  let preview = null;
+  if (form.room && form.checkIn && form.checkOut) {
+    const room = rooms.find(r => r._id === form.room);
+    if (room) {
+      const ms = new Date(form.checkOut) - new Date(form.checkIn);
+      const units = form.bookingType === "monthly" ? Math.ceil(ms / (30 * 864e5)) : Math.ceil(ms / 864e5);
+      const price = form.bookingType === "monthly" ? (room.monthlyPrice || room.dailyPrice * 30) : room.dailyPrice;
+      const total = units * price - (form.discount || 0);
+      preview = { units, price, total, room };
+    }
+  }
+
+  const filterTabs = [{ v: "all", l: "All (" + bookings.length + ")" }].concat(Object.entries(BOOKING_STATUS).map(([k, v]) => ({ v: k, l: v.label + " (" + bookings.filter(b => b.status === k).length + ")" })));
+
+  return React.createElement("div", null,
+    React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, flexWrap: "wrap", gap: 12 } },
+      React.createElement("div", null,
+        React.createElement("h2", { style: { margin: 0, fontSize: 24, fontWeight: 800, color: C.text } }, "Bookings"),
+        React.createElement("p", { style: { margin: "4px 0 0", color: C.text2, fontSize: 14 } }, bookings.length + " total bookings")
+      ),
+      React.createElement(Btn, { onClick: openNew }, "\uFF0B New Booking")
+    ),
+    React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" } },
+      filterTabs.map(f => React.createElement("button", { key: f.v, onClick: () => setFilter(f.v), style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + (filter === f.v ? C.accent : C.border), background: filter === f.v ? C.accent + "22" : "transparent", color: filter === f.v ? C.accent : C.text2, fontSize: 12, fontWeight: 600, cursor: "pointer" } }, f.l))
+    ),
+    React.createElement("div", { style: { background: C.surface, borderRadius: 14, border: "1px solid " + C.border, overflow: "hidden" } },
+      React.createElement("div", { style: { overflowX: "auto" } },
+        React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 13 } },
+          React.createElement("thead", null,
+            React.createElement("tr", { style: { borderBottom: "1px solid " + C.border } },
+              ["Guest", "Room", "Check-in", "Check-out", "Type", "Total", "Status", "Actions"].map(h =>
+                React.createElement("th", { key: h, style: { padding: "14px 16px", textAlign: "left", color: C.text2, fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.8 } }, h)
+              )
+            )
+          ),
+          React.createElement("tbody", null,
+            filtered.map(b => {
+              const cust = typeof b.customer === "object" ? b.customer : customers.find(c => c._id === b.customer);
+              const room = typeof b.room === "object" ? b.room : rooms.find(r => r._id === b.room);
+              return React.createElement("tr", { key: b._id, style: { borderBottom: "1px solid " + C.border + "08" }, onMouseEnter: e => e.currentTarget.style.background = C.surface2, onMouseLeave: e => e.currentTarget.style.background = "transparent" },
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text, fontWeight: 600 } }, cust ? cust.name : "\u2014"),
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text, fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 } }, room ? room.roomNumber : "\u2014"),
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, b.checkIn ? new Date(b.checkIn).toLocaleDateString() : "\u2014"),
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text2 } }, b.checkOut ? new Date(b.checkOut).toLocaleDateString() : "\u2014"),
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text2, textTransform: "capitalize" } }, b.bookingType),
+                React.createElement("td", { style: { padding: "12px 16px", color: C.text, fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 } }, (b.totalPrice || 0).toLocaleString(), React.createElement("span", { style: { color: C.text2, fontSize: 10 } }, " IQD")),
+                React.createElement("td", { style: { padding: "12px 16px" } }, React.createElement(Badge, { status: b.status, map: BOOKING_STATUS })),
+                React.createElement("td", { style: { padding: "12px 16px", display: "flex", gap: 6, flexWrap: "wrap" } },
+                  b.status === "active" && React.createElement(Btn, { variant: "success", onClick: () => checkout(b._id), style: { padding: "6px 12px", fontSize: 11 } }, "Checkout"),
+                  b.status === "active" && React.createElement(Btn, { variant: "danger", onClick: () => cancel(b._id), style: { padding: "6px 12px", fontSize: 11 } }, "Cancel")
+                )
+              );
+            })
+          )
+        )
+      ),
+      filtered.length === 0 && React.createElement("div", { style: { padding: 60, textAlign: "center", color: C.text2 } }, "\uD83D\uDCCB No bookings found")
+    ),
+    React.createElement(Modal, { open: modal === "new", onClose: () => setModal(null), title: "New Booking", width: 580 },
+      React.createElement(Select, { label: "Customer", value: form.customer, onChange: e => setForm({ ...form, customer: e.target.value }), options: [{ value: "", label: "Select a customer..." }].concat(customers.map(c => ({ value: c._id, label: c.name + (c.phone ? " (" + c.phone + ")" : "") }))) }),
+      React.createElement(Select, { label: "Room", value: form.room, onChange: e => setForm({ ...form, room: e.target.value }), options: [{ value: "", label: "Select a room..." }].concat(availableRooms.map(r => ({ value: r._id, label: "Room " + r.roomNumber + " \u2014 " + r.type + " \u2014 " + (r.dailyPrice || 0).toLocaleString() + " IQD/day" }))) }),
+      React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" } },
+        React.createElement(Input, { label: "Check-in", type: "date", value: form.checkIn, onChange: e => setForm({ ...form, checkIn: e.target.value }) }),
+        React.createElement(Input, { label: "Check-out", type: "date", value: form.checkOut, onChange: e => setForm({ ...form, checkOut: e.target.value }) })
+      ),
+      React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 16px" } },
+        React.createElement(Select, { label: "Booking Type", value: form.bookingType, onChange: e => setForm({ ...form, bookingType: e.target.value }), options: [{ value: "daily", label: "Daily" }, { value: "monthly", label: "Monthly" }] }),
+        React.createElement(Input, { label: "Discount (IQD)", type: "number", value: form.discount, onChange: e => setForm({ ...form, discount: +e.target.value }) })
+      ),
+      preview && React.createElement("div", { style: { background: C.bg, border: "1px solid " + C.border, borderRadius: 12, padding: 16, marginBottom: 16 } },
+        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 8 } },
+          React.createElement("span", { style: { color: C.text2, fontSize: 13 } }, "Room " + preview.room.roomNumber + " \u00D7 " + preview.units + " " + (form.bookingType === "monthly" ? "months" : "nights")),
+          React.createElement("span", { style: { color: C.text, fontSize: 13, fontFamily: "'JetBrains Mono', monospace" } }, (preview.units * preview.price).toLocaleString() + " IQD")
+        ),
+        form.discount > 0 && React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 8 } },
+          React.createElement("span", { style: { color: C.red, fontSize: 13 } }, "Discount"),
+          React.createElement("span", { style: { color: C.red, fontSize: 13, fontFamily: "'JetBrains Mono', monospace" } }, "-" + (form.discount || 0).toLocaleString() + " IQD")
+        ),
+        React.createElement("div", { style: { borderTop: "1px solid " + C.border, paddingTop: 8, display: "flex", justifyContent: "space-between" } },
+          React.createElement("span", { style: { color: C.text, fontWeight: 700, fontSize: 14 } }, "Total"),
+          React.createElement("span", { style: { color: C.accent, fontWeight: 800, fontSize: 18, fontFamily: "'JetBrains Mono', monospace" } }, preview.total.toLocaleString() + " IQD")
+        )
+      ),
+      React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 10 } },
+        React.createElement(Btn, { variant: "secondary", onClick: () => setModal(null) }, "Cancel"),
+        React.createElement(Btn, { onClick: create, disabled: loading || !form.customer || !form.room || !form.checkIn || !form.checkOut }, loading ? "Creating..." : "Create Booking")
+      )
+    )
+  );
+}
+
+// ═══ MAIN APP ═══
+function App() {
+  const [token, setToken] = useState(null);
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState("dashboard");
+  const [rooms, setRooms] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [toast, setToast] = useState(null);
+  const api = useApi(token);
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [rm, bk, cu] = await Promise.all([api.get("/rooms?limit=100"), api.get("/bookings?limit=100&sort=-createdAt"), api.get("/customers?limit=100")]);
+      setRooms(rm.data ? rm.data.rooms || [] : []);
+      setBookings(bk.data ? bk.data.bookings || [] : []);
+      setCustomers(cu.data ? cu.data.customers || [] : []);
+    } catch (e) { setToast({ message: "Failed to load: " + e.message, type: "error" }); }
+  }, [token]);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  if (!token) return React.createElement(LoginPage, { onLogin: (t, u) => { setToken(t); setUser(u); } });
+
+  const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: "\u25C9" },
+    { id: "rooms", label: "Rooms", icon: "\u229E" },
+    { id: "bookings", label: "Bookings", icon: "\u229F" },
+  ];
+
+  return React.createElement("div", { style: { display: "flex", minHeight: "100vh", background: C.bg, fontFamily: "'DM Sans', sans-serif", color: C.text } },
+    // Sidebar
+    React.createElement("div", { style: { width: 240, background: C.surface, borderRight: "1px solid " + C.border, padding: "24px 0", display: "flex", flexDirection: "column", flexShrink: 0 } },
+      React.createElement("div", { style: { padding: "0 24px 24px", borderBottom: "1px solid " + C.border } },
+        React.createElement("div", { style: { fontSize: 22, fontWeight: 900, color: C.accent, letterSpacing: -0.5 } }, "Al-Razqi"),
+        React.createElement("div", { style: { fontSize: 11, color: C.text2, letterSpacing: 1.5, textTransform: "uppercase", marginTop: 2 } }, "Management")
+      ),
+      React.createElement("nav", { style: { padding: "16px 12px", flex: 1 } },
+        navItems.map(n => React.createElement("button", { key: n.id, onClick: () => setPage(n.id), style: { display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "12px 16px", borderRadius: 10, border: "none", background: page === n.id ? C.accent + "18" : "transparent", color: page === n.id ? C.accent : C.text2, fontSize: 14, fontWeight: page === n.id ? 700 : 500, cursor: "pointer", marginBottom: 4, textAlign: "left" } },
+          React.createElement("span", { style: { fontSize: 16, width: 20, textAlign: "center" } }, n.icon), n.label
+        ))
+      ),
+      React.createElement("div", { style: { padding: "16px 20px", borderTop: "1px solid " + C.border } },
+        React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: C.text } }, user ? user.name : ""),
+        React.createElement("div", { style: { fontSize: 11, color: C.text2, textTransform: "capitalize" } }, user ? user.role : ""),
+        React.createElement("button", { onClick: () => { setToken(null); setUser(null); }, style: { marginTop: 12, padding: "6px 0", background: "none", border: "none", color: C.red, fontSize: 12, cursor: "pointer", fontWeight: 600 } }, "Sign out")
+      )
+    ),
+    // Main
+    React.createElement("div", { style: { flex: 1, padding: 32, overflowY: "auto", maxHeight: "100vh" } },
+      page === "dashboard" && React.createElement(Dashboard, { rooms, bookings, onNavigate: setPage }),
+      page === "rooms" && React.createElement(RoomManagement, { api, rooms, reload: loadData, setToast }),
+      page === "bookings" && React.createElement(BookingManagement, { api, rooms, bookings, customers, reload: loadData, setToast })
+    ),
+    toast && React.createElement(Toast, { ...toast, onClose: () => setToast(null) })
+  );
+}
+
+ReactDOM.render(React.createElement(App), document.getElementById("root"));
+</script>
+</body>
+</html>

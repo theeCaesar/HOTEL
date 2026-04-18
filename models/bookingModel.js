@@ -1,0 +1,3 @@
+const mongoose=require("mongoose");
+const bookingSchema=new mongoose.Schema({customer:{type:mongoose.Schema.ObjectId,ref:"Customer",required:true},room:{type:mongoose.Schema.ObjectId,ref:"Room",required:true},checkIn:{type:Date,required:true},checkOut:{type:Date,required:true},bookingType:{type:String,enum:["daily","monthly"],default:"daily"},units:Number,pricePerUnit:Number,discount:{type:Number,default:0},discountReason:String,totalPrice:Number,status:{type:String,enum:["active","checkedOut","cancelled"],default:"active"},createdBy:{type:mongoose.Schema.ObjectId,ref:"User"}},{timestamps:true});
+module.exports=mongoose.model("Booking",bookingSchema);

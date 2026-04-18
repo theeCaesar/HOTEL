@@ -1,0 +1,3 @@
+const Invoice=require("../models/invoiceModel");const Booking=require("../models/bookingModel");const catchAsync=require("../utils/catchAsync");
+exports.revenue=catchAsync(async(req,res)=>{const{from,to}=req.query;const m={};if(from||to){m.createdAt={};if(from)m.createdAt.$gte=new Date(from);if(to)m.createdAt.$lte=new Date(to);}const r=await Invoice.aggregate([{$match:m},{$group:{_id:null,total:{$sum:"$totalAmount"},paid:{$sum:"$paidAmount"}}}]);res.json({status:"success",data:r[0]||{total:0,paid:0}});});
+exports.occupancy=catchAsync(async(req,res)=>{const active=await Booking.countDocuments({status:"active"});res.json({status:"success",data:{active}});});

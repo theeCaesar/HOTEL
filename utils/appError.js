@@ -1,0 +1,1 @@
+class AppError extends Error{constructor(m,s){super(m);this.statusCode=s;this.status=`${s}`.startsWith("4")?"fail":"error";this.isOperational=true;Error.captureStackTrace(this,this.constructor);}}module.exports=AppError;

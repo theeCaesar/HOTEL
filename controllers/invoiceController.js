@@ -1,0 +1,3 @@
+const Invoice=require("../models/invoiceModel");const catchAsync=require("../utils/catchAsync");const AppError=require("../utils/appError");const f=require("../utils/handlerFactory");
+exports.getAll=f.getAll(Invoice,"invoices");exports.getOne=f.getOne(Invoice,["booking","customer"],"invoice");
+exports.addItem=catchAsync(async(req,res,next)=>{const inv=await Invoice.findById(req.params.id);if(!inv)return next(new AppError("Invoice not found",404));if(inv.closed)return next(new AppError("Invoice closed",400));inv.items.push(req.body);inv.totalAmount=inv.items.reduce((s,i)=>s+(i.total||0),0);await inv.save();res.json({status:"success",data:{invoice:inv}});});
